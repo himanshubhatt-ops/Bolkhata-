@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BolKhata</title>
+<meta name="theme-color" content="#0f6b4f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--g:#0f6b4f;--bg:#f4f1ea;--card:#fff;--ink:#1d2421;--mut:#6b746f;--red:#b83a2e}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--g);color:#fff;padding:18px 16px 46px;text-align:center}
+h1{margin:0;font-size:26px}header p{margin:4px 0 0;opacity:.85;font-size:14px}
+main{max-width:520px;margin:-30px auto 40px;padding:0 14px}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 2px 10px #0001}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--g);color:#fff;cursor:pointer}
+button.alt{background:#e7ece9;color:var(--ink)}
+#mic{display:block;margin:0 auto 12px;width:84px;height:84px;border-radius:50%;font-size:34px}
+#mic.on{background:var(--red);animation:p 1s infinite}
+@keyframes p{50%{transform:scale(1.08)}}
+.row{display:flex;gap:8px;align-items:center}
+input,select{font:inherit;padding:10px;border:1px solid #d5d9d6;border-radius:10px;min-width:0;width:100%}
+.mut{color:var(--mut);font-size:13px}
+#preview{display:none;margin-top:12px;border-top:1px dashed #ccc;padding-top:12px}
+#preview .row{margin-bottom:8px}
+.stats{display:flex;gap:12px}.stats .card{flex:1;text-align:center}
+.stats b{display:block;font-size:22px}
+.cust{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee}
+.due{color:var(--red);font-weight:700}.ok{color:var(--g);font-weight:700}
+.cust a{display:block;font-size:13px;color:var(--g)}
+.name{background:none;color:var(--ink);padding:0;font-weight:600;text-align:left}
+.hist{margin:6px 0;font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header><h1>🎙️ BolKhata</h1><p>Just say it, and it is written down</p></header>
+<main>
+  <section class="card">
+    <button id="mic" aria-label="Speak">🎤</button>
+    <select id="lang" aria-label="Voice language" style="margin-bottom:8px"><option value="en-IN">English / Hinglish</option><option value="hi-IN">Hindi</option></select>
+    <div class="row">
+      <input id="text" placeholder="Ramesh 200 credit">
+      <button id="go">Add</button>
+    </div>
+    <p class="mut" id="status">Try: "Sita paid 500" or "Mohan 200 credit"</p>
+    <div id="preview">
+      <div class="row"><input id="pName" placeholder="Name"><input id="pAmt" type="number" min="1" placeholder="₹"></div>
+      <div class="row"><select id="pType"><option value="udhaar">Credit given</option><option value="jama">Payment received</option></select></div>
+      <div class="row"><button id="save">✓ Save</button><button class="alt" id="cancel">Cancel</button></div>
+    </div>
+  </section>
+
+  <div class="stats">
+    <div class="card"><span class="mut">Total due</span><b class="due" id="total">₹0</b></div>
+    <div class="card"><span class="mut">Received today</span><b class="ok" id="today">₹0</b></div>
+  </div>
+
+  <section class="card">
+    <strong>Customers</strong>
+    <div id="list"></div>
+  </section>
+
+  <div class="row">
+    <button class="alt" id="demo">Demo data</button>
+    <button class="alt" id="undo">Undo last</button>
+    <button class="alt" id="csv">CSV export</button>
+  </div>
+</main>
+
+<script>
+// ---------- Parser: Hinglish sentence -> {name, amount, type} ----------
+const NUM={ek:1,do:2,teen:3,char:4,chaar:4,paanch:5,panch:5,che:6,chhe:6,saat:7,aath:8,nau:9,das:10,bees:20,tees:30,chalis:40,pachas:50,pachaas:50,saath:60,sattar:70,assi:80,nabbe:90,dedh:1.5,dhai:2.5};
+const EN={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+const MULT={sau:100,so:100,hundred:100,hazaar:1000,hazar:1000,thousand:1000};
+const STOP=new Set("ko ne se ka ke ki udhaar udhar credit baaki baki jama diya diye di kiya kiye kia paid wapas chukaya chukaye mila mile liya liye rupaye rupees rupay rupee rs ₹ aaj kal the hai a an and paid pay pays received receive from to gave give given took take owes on of deposit deposited repaid returned back add today".split(" "));
+
+const HI={"को":"ko","ने":"ne","से":"se","का":"ka","के":"ke","की":"ki","उधार":"udhaar","जमा":"jama","दिए":"diye","दिये":"diye","दिया":"diya","किए":"kiye","किये":"kiye","मिले":"mile","मिला":"mila","लिए":"liye","लिया":"liya","रुपये":"rupaye","रुपए":"rupaye","बाकी":"baaki","एक":"ek","दो":"do","तीन":"teen","चार":"char","पांच":"paanch","पाँच":"paanch","छह":"che","सात":"saat","आठ":"aath","नौ":"nau","दस":"das","बीस":"bees","पचास":"pachas","सौ":"sau","हज़ार":"hazaar","हजार":"hazaar","डेढ़":"dedh","ढाई":"dhai"};
+const hi=Object.fromEntries(Object.entries(HI).map(([k,v])=>[k.normalize("NFC"),v]));
+
+function parse(s){
+  s=s.normalize("NFC").replace(/[०-९]/g,d=>"०१२३४५६७८९".indexOf(d)).split(/\s+/).map(w=>hi[w.replace(/[।,.!?]+$/,"")]||w).join(" ");
+  const words=s.toLowerCase().replace(/(\d),(?=\d)/g,"$1").replace(/₹/g," ").replace(/[^\p{L}\p{M}\p{N}. ]/gu," ").split(/\s+/).filter(Boolean);
+  let amount=0,cur=0,used=new Set();
+  words.forEach((w,i)=>{
+    const next=words[i+1];
+    if(/^\d+(\.\d+)?$/.test(w)){cur+=+w;used.add(i)}
+    else if(w in MULT && (cur||w!=="so")){amount+=(cur||1)*MULT[w];cur=0;used.add(i)}
+    else if(w in EN){cur+=EN[w];used.add(i)}
+    else if(w in NUM && (next in MULT || next in NUM || /^(rupaye|rupees|rupay|rs)$/.test(next||""))){cur+=NUM[w];used.add(i)}
+  });
+  amount+=cur;
+
+  const t=" "+words.join(" ")+" ";
+  let type="udhaar";
+  if(!/ (udhaar|udhar|credit) /.test(t) &&
+     (/ (jama|paid|pays|received|deposit|deposited|repaid|returned|wapas|chukaya|chukaye) /.test(t) || / ne .*(diya|diye) /.test(t) || / se .*(mila|mile|liye|liya) /.test(t))) type="jama";
+
+  const marker=words.findIndex(w=>["ko","ne","se","ka"].includes(w));
+  const pool=marker>0?words.slice(0,marker):words;
+  const name=pool.filter((w,i)=>!used.has(i)&&!STOP.has(w)&&!(w in MULT)).slice(0,2)
+    .map(w=>w[0].toUpperCase()+w.slice(1)).join(" ");
+  return {name,amount,type};
+}
+
+// ---------- App ----------
+const $=id=>document.getElementById(id);
+const KEY="bolkhata";
+let data={tx:[],phones:{}};
+try{data=JSON.parse(localStorage.getItem(KEY))||data}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}};
+const rs=n=>"₹"+n.toLocaleString("en-IN");
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+
+function balances(){
+  const b=new Map();
+  data.tx.forEach(x=>b.set(x.name,(b.get(x.name)||0)+(x.type==="udhaar"?x.amount:-x.amount)));
+  return [...b].sort((a,c)=>c[1]-a[1]);
+}
+
+function render(){
+  const list=$("list");list.textContent="";
+  const b=balances();
+  if(!b.length)list.append(el("p","No entries yet.","mut"));
+  b.forEach(([name,bal])=>{
+    const row=el("div",null,"cust"),left=el("div");
+    const who=el("button",name+" ▾","name"),hist=el("div",null,"hist");
+    hist.hidden=true;
+    data.tx.filter(x=>x.name===name).reverse().forEach(x=>hist.append(el("div",new Date(x.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"})+" · "+(x.type==="udhaar"?"Credit":"Paid")+" "+rs(x.amount))));
+    who.onclick=()=>hist.hidden=!hist.hidden;
+    left.append(who,hist);
+    if(bal>0){
+      const a=el("a","Send WhatsApp reminder");a.href="#";
+      a.onclick=e=>{e.preventDefault();remind(name,bal)};
+      left.append(a);
+    }
+    row.append(left,el("span",bal<0?rs(-bal)+" advance":rs(bal),bal>0?"due":"ok"));
+    list.append(row);
+  });
+  $("total").textContent=rs(b.reduce((s,[,v])=>s+Math.max(v,0),0));
+  const d=new Date().toDateString();
+  $("today").textContent=rs(data.tx.filter(x=>x.type==="jama"&&new Date(x.at).toDateString()===d).reduce((s,x)=>s+x.amount,0));
+}
+
+function remind(name,bal){
+  let p=data.phones[name]||prompt("10-digit WhatsApp number for "+name+":");
+  if(!p)return;
+  p=p.replace(/\D/g,"").slice(-10);
+  if(p.length!==10)return alert("Please enter a 10-digit number");
+  data.phones[name]=p;persist();
+  const msg=`Hello ${name}, you have ${rs(bal)} due. Please pay when convenient. Thank you 🙏`;
+  window.open(`https://wa.me/91${p}?text=${encodeURIComponent(msg)}`,"_blank");
+}
+
+function preview(sentence){
+  if(!sentence.trim())return;
+  const r=parse(sentence);
+  $("pName").value=r.name;$("pAmt").value=r.amount||"";$("pType").value=r.type;
+  $("preview").style.display="block";
+  $("status").textContent="Heard: \""+sentence+"\". Check and save.";
+}
+
+$("go").onclick=()=>preview($("text").value);
+$("text").onkeydown=e=>{if(e.key==="Enter")preview($("text").value)};
+$("cancel").onclick=()=>$("preview").style.display="none";
+$("save").onclick=()=>{
+  const raw=$("pName").value.trim(),amount=+$("pAmt").value;
+  if(!raw||!(amount>0))return alert("Name and amount are both required");
+  const name=balances().map(x=>x[0]).find(n=>n.toLowerCase()===raw.toLowerCase())||raw;
+  data.tx.push({name,amount,type:$("pType").value,at:Date.now()});
+  persist();render();
+  $("preview").style.display="none";$("text").value="";
+  $("status").textContent="Saved ✓";
+};
+$("undo").onclick=()=>{if(data.tx.length&&confirm("Remove the last entry?")){data.tx.pop();persist();render()}};
+$("demo").onclick=()=>{
+  [["Ramesh",450,"udhaar"],["Sita",1200,"udhaar"],["Sita",500,"jama"],["Mohan",200,"udhaar"]]
+    .forEach(([name,amount,type])=>data.tx.push({name,amount,type,at:Date.now()}));
+  persist();render();
+};
+$("csv").onclick=()=>{
+  const safe=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const csv="Date,Name,Type,Amount\n"+data.tx.map(x=>[new Date(x.at).toLocaleDateString("en-IN"),x.name,x.type==="udhaar"?"Credit":"Payment",x.amount].map(safe).join(",")).join("\n");
+  const a=el("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="bolkhata.csv";a.click();
+};
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$("mic").onclick=()=>{
+  if(!SR)return $("status").textContent="Voice is not supported in this browser. Use Chrome or type.";
+  const r=new SR();r.lang=$("lang").value;
+  r.onstart=()=>{$("mic").classList.add("on");$("status").textContent="Listening..."};
+  r.onresult=e=>{const s=e.results[0][0].transcript;$("text").value=s;preview(s)};
+  r.onerror=e=>$("status").textContent="Mic error: "+e.error+". Try typing instead.";
+  r.onend=()=>$("mic").classList.remove("on");
+  r.start();
+};
+render();
+if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
